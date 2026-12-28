@@ -84,64 +84,6 @@ static mrb_value mrb_bearssl_init(mrb_state *mrb, mrb_value self)
 
 
 /*
- * Connect to the specified host and port. The connected socket is
- * returned, or -1 on error.
- */
-static int
-host_connect(const char *host, const char *port)
-{
-	struct addrinfo hints, *si, *p;
-	int fd;
-	int err;
-
-	memset(&hints, 0, sizeof hints);
-	hints.ai_family = PF_UNSPEC;
-	hints.ai_socktype = SOCK_STREAM;
-	err = getaddrinfo(host, port, &hints, &si);
-	if (err != 0) {
-		return -1;
-	}
-	fd = -1;
-	for (p = si; p != NULL; p = p->ai_next) {
-		struct sockaddr *sa;
-		void *addr;
-		char tmp[INET6_ADDRSTRLEN + 50];
-
-		sa = (struct sockaddr *)p->ai_addr;
-		if (sa->sa_family == AF_INET) {
-			addr = &((struct sockaddr_in *)sa)->sin_addr;
-		} else if (sa->sa_family == AF_INET6) {
-			addr = &((struct sockaddr_in6 *)sa)->sin6_addr;
-		} else {
-			addr = NULL;
-		}
-		if (addr != NULL) {
-			inet_ntop(p->ai_family, addr, tmp, sizeof tmp);
-		} else {
-			sprintf(tmp, "<unknown family: %d>",
-				(int)sa->sa_family);
-		}
-		fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-		if (fd < 0) {
-			perror("socket()");
-			continue;
-		}
-		if (connect(fd, p->ai_addr, p->ai_addrlen) < 0) {
-			perror("connect()");
-			close(fd);
-			continue;
-		}
-		break;
-	}
-	if (p == NULL) {
-		freeaddrinfo(si);
-		return -1;
-	}
-	freeaddrinfo(si);
-	return fd;
-}
-
-/*
  * Low-level data read callback for the simplified SSL I/O API.
  */
 static int
@@ -193,9 +135,9 @@ sock_write(void *ctx, const unsigned char *buf, size_t len)
  * on stdout.
  */
 static mrb_value mrb_bearssl_reqest(mrb_state *mrb, mrb_value self) {
-	const char *host, *port;
+	const char *host;
 	mrb_value h, req;
-	int fd;
+	mrb_int fd;
 	br_ssl_client_context sc;
 	br_x509_minimal_context xc;
 	unsigned char iobuf[BR_SSL_BUFSIZE_BIDI];
@@ -207,22 +149,13 @@ static mrb_value mrb_bearssl_reqest(mrb_state *mrb, mrb_value self) {
 	 * Parse command-line argument: host, port, and path. The path
 	 * is optional; if absent, "/" is used.
 	 */
-	mrb_get_args(mrb, "SS", &h, &req);
+	mrb_get_args(mrb, "iSS", &fd, &h, &req);
 	host = RSTRING_PTR(h);
-	port = "443";
 
 	/*
 	 * Ignore SIGPIPE to avoid crashing in case of abrupt socket close.
 	 */
 //	signal(SIGPIPE, SIG_IGN);
-
-	/*
-	 * Open the socket to the target server.
-	 */
-	fd = host_connect(host, port);
-	if (fd < 0) {
-		return mrb_false_value();
-	}
 
 	/*
 	 * Initialise the client context:
@@ -293,11 +226,6 @@ static mrb_value mrb_bearssl_reqest(mrb_state *mrb, mrb_value self) {
 	}
 
 	/*
-	 * Close the socket.
-	 */
-	close(fd);
-
-	/*
 	 * Check whether we closed properly or not. If the engine is
 	 * closed, then its error status allows to distinguish between
 	 * a normal closure and a SSL error.
@@ -327,7 +255,7 @@ void mrb_mruby_bearssl_gem_init(mrb_state *mrb)
 {
     struct RClass *bearssl;
     bearssl = mrb_define_class(mrb, "BearSSL", mrb->object_class);
-    mrb_define_method(mrb, bearssl, "request", mrb_bearssl_reqest, MRB_ARGS_REQ(2));
+    mrb_define_method(mrb, bearssl, "request", mrb_bearssl_reqest, MRB_ARGS_REQ(3));
     DONE;
 }
 
